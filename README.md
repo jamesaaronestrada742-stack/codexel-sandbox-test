@@ -1,2 +1,12 @@
 # codexel-sandbox-test
-Sandbox repo for testing the Codexel workflow: Node/TypeScript with Vitest.
+
+Sandbox repository for testing the Codexel workflow with Node/TypeScript and Vitest.
+
+## Setup
+
+    pnpm install
+
+## Commands
+
+- `pnpm test`: run the Vitest suite once
+- `pnpm typecheck`: run TypeScript in no-emit mode
