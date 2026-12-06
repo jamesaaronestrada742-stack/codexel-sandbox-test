@@ -35,3 +35,27 @@ export function parseRetryAfterMs(
 
   return fallbackMs;
 }
+
+/**
+ * Formats milliseconds as an integer delta-seconds Retry-After value.
+ * Rounds up to whole seconds. Non-positive values become "0".
+ * Throws RangeError for non-finite input, or when the result would not
+ * round-trip through parseRetryAfterMs (above Number.MAX_SAFE_INTEGER ms).
+ */
+export function formatRetryAfterHeader(ms: number): string {
+  if (!Number.isFinite(ms)) {
+    throw new RangeError(`Retry-After milliseconds must be finite, got ${ms}`);
+  }
+  if (ms <= 0) {
+    return "0";
+  }
+
+  const remainder = ms % 1000;
+  const wholeSeconds = (ms - remainder) / 1000;
+  const seconds = remainder > 0 ? wholeSeconds + 1 : wholeSeconds;
+
+  if (!Number.isSafeInteger(seconds * 1000)) {
+    throw new RangeError(`Retry-After value is out of range: ${ms}`);
+  }
+  return String(seconds);
+}

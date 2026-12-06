@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { parseRetryAfterMs } from "./retryAfter.js";
+import { formatRetryAfterHeader, parseRetryAfterMs } from "./retryAfter.js";
 
 const NOW = new Date("2026-12-06T12:00:00Z");
 
@@ -72,6 +72,80 @@ describe("parseRetryAfterMs", () => {
 
     it("ignores the fallback when the header is valid", () => {
       expect(parseRetryAfterMs("2", 250)).toBe(2000);
+    });
+  });
+});
+
+describe("formatRetryAfterHeader", () => {
+  describe("rounds up to whole seconds", () => {
+    it.each([
+      ["zero", 0, "0"],
+      ["one millisecond", 1, "1"],
+      ["999 ms", 999, "1"],
+      ["exactly 1000 ms", 1000, "1"],
+      ["1001 ms", 1001, "2"],
+      ["1500 ms", 1500, "2"],
+      ["fractional milliseconds", 1500.5, "2"],
+      ["tiny positive fraction", 0.5, "1"],
+      ["whole minutes", 120_000, "120"],
+    ])("formats %s", (_label, ms, expected) => {
+      expect(formatRetryAfterHeader(ms)).toBe(expected);
+    });
+  });
+
+  describe("clamps non-positive values to zero", () => {
+    it.each([
+      ["negative one", -1, "0"],
+      ["large negative", -120_000, "0"],
+      ["negative zero", -0, "0"],
+    ])("formats %s", (_label, ms, expected) => {
+      expect(formatRetryAfterHeader(ms)).toBe(expected);
+    });
+  });
+
+  describe("rejects non-finite values", () => {
+    it.each([
+      ["NaN", Number.NaN],
+      ["positive infinity", Number.POSITIVE_INFINITY],
+      ["negative infinity", Number.NEGATIVE_INFINITY],
+    ])("throws RangeError for %s", (_label, ms) => {
+      expect(() => formatRetryAfterHeader(ms)).toThrow(RangeError);
+    });
+  });
+
+  describe("range limit", () => {
+    it("formats the largest valid value", () => {
+      expect(formatRetryAfterHeader(9_007_199_254_740_000)).toBe("9007199254740");
+    });
+
+    it.each([
+      ["one millisecond past the limit", 9_007_199_254_740_001],
+      ["far beyond the limit", 1e20],
+    ])("throws RangeError for %s", (_label, ms) => {
+      expect(() => formatRetryAfterHeader(ms)).toThrow(RangeError);
+    });
+  });
+
+  describe("output format", () => {
+    it.each([0, 1, 2, 59, 60, 1000, 120_000, 9_007_199_254_740_000])(
+      "returns plain integer digits for %s ms",
+      (ms) => {
+        expect(formatRetryAfterHeader(ms)).toMatch(/^(0|[1-9]\d*)$/);
+      },
+    );
+  });
+
+  describe("round trip with parseRetryAfterMs", () => {
+    it.each([
+      [0, 0],
+      [1, 1000],
+      [1500, 2000],
+      [1500.5, 2000],
+      [120_000, 120_000],
+      [-5, 0],
+      [9_007_199_254_740_000, 9_007_199_254_740_000],
+    ])("parses formatted output of %s back to %s", (ms, expected) => {
+      expect(parseRetryAfterMs(formatRetryAfterHeader(ms))).toBe(expected);
     });
   });
 });
