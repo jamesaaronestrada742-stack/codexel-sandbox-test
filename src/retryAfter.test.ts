@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { formatRetryAfterHeader, parseRetryAfterMs } from "./retryAfter.js";
+import {
+  formatRetryAfterHeader,
+  getRetryAfterDelayMs,
+  parseRetryAfterMs,
+} from "./retryAfter.js";
 
 const NOW = new Date("2026-12-06T12:00:00Z");
 
@@ -146,6 +150,90 @@ describe("formatRetryAfterHeader", () => {
       [9_007_199_254_740_000, 9_007_199_254_740_000],
     ])("parses formatted output of %s back to %s", (ms, expected) => {
       expect(parseRetryAfterMs(formatRetryAfterHeader(ms))).toBe(expected);
+    });
+  });
+});
+
+describe("getRetryAfterDelayMs", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  describe("without a cap", () => {
+    it.each([
+      ["undefined", undefined],
+      ["null", null],
+      ["empty string", ""],
+      ["non-numeric text", "soon"],
+      ["negative seconds", "-1"],
+    ])("returns 0 for %s", (_label, header) => {
+      expect(getRetryAfterDelayMs(header)).toBe(0);
+    });
+
+    it.each([
+      ["zero", "0", 0],
+      ["delta-seconds", "120", 120_000],
+      ["surrounding whitespace", "  5  ", 5000],
+      ["IMF-fixdate in the future", "Sun, 06 Dec 2026 12:00:30 GMT", 30_000],
+      ["IMF-fixdate in the past", "Sun, 06 Nov 1994 08:49:37 GMT", 0],
+    ])("returns the delay for %s", (_label, header, expected) => {
+      expect(getRetryAfterDelayMs(header)).toBe(expected);
+    });
+
+    it("does not cap when maxMs is omitted", () => {
+      expect(getRetryAfterDelayMs("86400")).toBe(86_400_000);
+    });
+
+    it("does not cap when maxMs is Infinity", () => {
+      expect(getRetryAfterDelayMs("86400", Number.POSITIVE_INFINITY)).toBe(
+        86_400_000,
+      );
+    });
+  });
+
+  describe("with a cap", () => {
+    it("returns the delay when it is below maxMs", () => {
+      expect(getRetryAfterDelayMs("2", 5000)).toBe(2000);
+    });
+
+    it("returns maxMs when the delay exceeds it", () => {
+      expect(getRetryAfterDelayMs("120", 5000)).toBe(5000);
+    });
+
+    it("caps IMF-fixdate delays", () => {
+      expect(getRetryAfterDelayMs("Sun, 06 Dec 2026 12:00:30 GMT", 10_000)).toBe(
+        10_000,
+      );
+    });
+
+    it("returns 0 when maxMs is 0", () => {
+      expect(getRetryAfterDelayMs("5", 0)).toBe(0);
+    });
+
+    it("treats negative zero maxMs as 0", () => {
+      expect(getRetryAfterDelayMs("5", -0)).toBe(0);
+    });
+
+    it("returns 0 for an invalid header regardless of maxMs", () => {
+      expect(getRetryAfterDelayMs(null, 5000)).toBe(0);
+    });
+  });
+
+  describe("invalid maxMs", () => {
+    it.each([
+      ["negative", -1],
+      ["NaN", Number.NaN],
+    ])("throws RangeError for %s maxMs", (_label, maxMs) => {
+      expect(() => getRetryAfterDelayMs("5", maxMs)).toThrow(RangeError);
+    });
+
+    it("validates maxMs even when the header is invalid", () => {
+      expect(() => getRetryAfterDelayMs(null, -1)).toThrow(RangeError);
     });
   });
 });

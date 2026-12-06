@@ -59,3 +59,20 @@ export function formatRetryAfterHeader(ms: number): string {
   }
   return String(seconds);
 }
+
+/**
+ * Returns the Retry-After delay in milliseconds, capped at maxMs.
+ * Returns 0 for null, undefined, or unparseable headers.
+ * An omitted or Infinity maxMs means no cap. Throws RangeError for a negative or NaN maxMs.
+ */
+export function getRetryAfterDelayMs(
+  header: string | null | undefined,
+  maxMs?: number,
+): number {
+  if (maxMs !== undefined && (Number.isNaN(maxMs) || maxMs < 0)) {
+    throw new RangeError(`maxMs must be a non-negative number, got ${maxMs}`);
+  }
+
+  const delay = parseRetryAfterMs(header, 0);
+  return maxMs === undefined ? delay : Math.max(0, Math.min(delay, maxMs));
+}
